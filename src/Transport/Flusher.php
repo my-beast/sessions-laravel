@@ -78,6 +78,14 @@ final readonly class Flusher
         }
 
         if ($response->successful()) {
+            // The door says how many it took. A 2xx without that is a page of something in front of the service
+            // (a gate, a captive portal): it took none.
+            if (! is_int($response->json('accepted'))) {
+                Log::warning('My Beast sessions: an answer that is not the service\'s; journey steps wait in the spool', ['status' => $response->status(), 'answer' => mb_substr($response->body(), 0, 120)]);
+
+                return Delivery::Later;
+            }
+
             $this->refused($response, $steps);
 
             return Delivery::Taken;

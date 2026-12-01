@@ -21,7 +21,9 @@ use Throwable;
  * name is cut to what the service keeps of one.
  *
  * A refusal that will not change keeps the chunk back for good, with the reason beside it. No answer, or one that
- * may change (429, a 5xx), ends the run: what is left waits for the next.
+ * may change (429, a 5xx), ends the run: what is left waits for the next. So does an answer that is not the
+ * service's - a redirect, a page of something in front of it, a wrong address's 404: only the door's own 204 takes
+ * a chunk, and only its own word (`{"refused": …}`) keeps one back.
  */
 final readonly class Forwarder
 {
@@ -102,7 +104,7 @@ final readonly class Forwarder
             $status = $response->status();
             $refused = is_string($response->json('refused')) ? $response->json('refused') : null;
 
-            if ($response->successful()) {
+            if ($status === 204) {
                 $this->disk->keep($chunk, $owner);
                 $done['sent']++;
 
@@ -133,8 +135,16 @@ final readonly class Forwarder
                 break;
             }
 
+            if ($refused === null) {
+                // Not the door's answer: it names every refusal. A gate or a page in front of the service, or this
+                // server's MYBEAST_SESSIONS_URL naming another address, took nothing - and kept nothing back.
+                Log::warning('My Beast sessions: an answer that is not the service\'s; recordings wait on the record disk', ['status' => $status, 'answer' => mb_substr($response->body(), 0, 120)]);
+                $done['waiting'] = count($chunks) - $at;
+                break;
+            }
+
             // Before the person's yes, a leak in a masked chunk, another person's id, too big: it never fits.
-            $this->disk->keep($chunk, $owner, $refused ?? (string) $status);
+            $this->disk->keep($chunk, $owner, $refused);
             $done['kept_back']++;
         }
 

@@ -278,6 +278,40 @@ final class ReceiveTest extends TestCase
         $this->assertCount(0, array_filter(Storage::disk('record')->files("mybeast-sessions/kept/staging/2026/12/01/{$fine}"), fn (string $file): bool => str_ends_with($file, '.kept-back')));
     }
 
+    public function test_an_answer_that_is_not_the_service_s_takes_no_chunk_and_keeps_none_back(): void
+    {
+        $answer = null;
+        $followed = [];
+        Http::fake(function (Request $request, array $options) use (&$answer, &$followed) {
+            $followed[] = $options['allow_redirects'] ?? 'followed';
+
+            return $answer();
+        });
+        $id = $this->id();
+        $this->page($id, $this->events(), token: $this->token())->assertNoContent();
+        $waiting = fn (): int => count(array_filter(Storage::disk('record')->files("mybeast-sessions/inbox/staging/{$id}"), fn (string $file): bool => str_ends_with($file, '.gz')));
+
+        foreach ([
+            // A gate in front of the service sends a stranger elsewhere; where that leads answers 200 to anything.
+            'a redirect' => fn () => Http::response('', 302, ['Location' => 'https://elsewhere.example.test/']),
+            'a page in its stead' => fn () => Http::response('<html>Welcome</html>', 200, ['Content-Type' => 'text/html']),
+            // MYBEAST_SESSIONS_URL naming an address with no such door: its 404 says nothing of this recording.
+            'another address' => fn () => Http::response(['message' => 'Not Found'], 404),
+            'a yes of something else' => fn () => Http::response(['ok' => true], 200),
+        ] as $case => $answer) {
+            Artisan::call('mybeast:sessions-forward');
+            $this->assertStringContainsString('Passed on 0 chunk(s); 0 kept back for good; 1 wait.', Artisan::output(), $case);
+            $this->assertSame(1, $waiting(), $case);
+        }
+
+        // The door itself answers: the chunk goes, once.
+        $answer = fn () => Http::response('', 204);
+        Artisan::call('mybeast:sessions-forward');
+        $this->assertStringContainsString('Passed on 1 chunk(s); 0 kept back for good; 0 wait.', Artisan::output());
+        $this->assertSame(0, $waiting());
+        $this->assertSame(array_fill(0, 5, false), $followed, 'A redirect is never followed: where it leads is not the service.');
+    }
+
     public function test_with_the_line_cut_chunks_wait_and_go_in_the_order_they_came(): void
     {
         $cut = true;

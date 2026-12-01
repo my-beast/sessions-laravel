@@ -16,6 +16,13 @@ Nothing changes until one of the new lines is written.
 - `eraseSubject()` and `eraseAccount()` remove the recordings from the record disk too.
 - README: "Receive at your own address".
 
+This changes by itself with the update:
+
+- **Only My Beast's own answer is a yes.** A redirect is never followed, and an answer that is not the service's
+  (a page of something in front of it: a gate, a captive portal, a host's "moved" page) takes nothing: journey
+  steps wait in their spool, and the log says what answered. Until now such an answer with a 200 emptied the spool.
+  `objectionLifted()` is confirmed by the service's 204 alone.
+
 ## 0.1.2 - 2026-11-17
 
 - The README says where each `.env` value comes from (Secrets → the environment → Download .env; a key made by hand

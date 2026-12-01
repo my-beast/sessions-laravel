@@ -94,6 +94,8 @@ final class JourneyObjectionTest extends JourneyTestCase
             'refused the secret' => fn () => Http::response(['message' => 'no'], 401),
             'no count' => fn () => Http::response(['ok' => true]),
             'no answer' => Http::failedConnection(),
+            'a redirect' => fn () => Http::response('', 302, ['Location' => 'https://elsewhere.example.test/']),
+            'a page in its stead' => fn () => Http::response('<html>Welcome</html>', 200, ['Content-Type' => 'text/html']),
         ] as $case => $answer) {
             foreach ([fn () => Sessions::objected(42), fn () => Sessions::eraseJourney(42)] as $call) {
                 try {
@@ -104,9 +106,7 @@ final class JourneyObjectionTest extends JourneyTestCase
                 }
             }
 
-            if ($case === 'no count') {
-                continue; // Lifting answers nothing to count.
-            }
+            // Lifting is confirmed by the door's own 204 and nothing else: a 200 with no count is not it either.
 
             try {
                 Sessions::objectionLifted(42);

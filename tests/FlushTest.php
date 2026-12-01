@@ -123,6 +123,10 @@ final class FlushTest extends JourneyTestCase
             'busy' => fn () => Http::response('slow down', 429),
             'a wrong secret' => fn () => Http::response(['message' => 'no'], 401),
             'no answer' => Http::failedConnection(),
+            // Something in front of the service answers in its stead: it took nothing.
+            'a redirect' => fn () => Http::response('', 302, ['Location' => 'https://elsewhere.example.test/']),
+            'a page in its stead' => fn () => Http::response('<html>Welcome</html>', 200, ['Content-Type' => 'text/html']),
+            'a yes of something else' => fn () => Http::response(['ok' => true], 200),
         ] as $case => $answer) {
             $this->assertSame(0, Sessions::flush(), $case);
             $this->assertCount(2, $this->spooled(), $case);

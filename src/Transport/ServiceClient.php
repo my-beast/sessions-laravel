@@ -73,7 +73,8 @@ final readonly class ServiceClient
     private function call(callable $request, int $timeout): Response
     {
         try {
-            return $request(Http::withToken($this->secret)->acceptJson()->timeout($timeout)->connectTimeout(min(5, $timeout)));
+            // A redirect is never followed: where it leads is not the service, whatever it answers.
+            return $request(Http::withToken($this->secret)->acceptJson()->withoutRedirecting()->timeout($timeout)->connectTimeout(min(5, $timeout)));
         } catch (Throwable $e) {
             throw new TransportFailed('The sessions service could not be reached: '.$e->getMessage(), 0, $e);
         }

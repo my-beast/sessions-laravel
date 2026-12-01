@@ -318,7 +318,8 @@ final class Sessions
             throw new ObjectionNotLifted($e->getMessage(), previous: $e);
         }
 
-        if (! $response->successful()) {
+        // The door answers 204. Any other answer - a page of something in front of the service too - confirms nothing.
+        if ($response->status() !== 204) {
             throw new ObjectionNotLifted('The sessions service answered '.$response->status().'.');
         }
     }

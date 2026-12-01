@@ -143,10 +143,11 @@ claims. How long it is kept is your disk's own rule: set a lifecycle rule on the
 `eraseAccount()` remove a person's or an account's recordings from it too, and tell their open tabs to stop.
 
 **Passing on** is `php artisan mybeast:sessions-forward`, which the SDK puts on the scheduler every minute while
-receiving is on. It sends the chunk received first first, each under a token it signs as it sends, and moves it
-from `inbox/` to `kept/`. With no answer from My Beast everything waits for the next run. When My Beast says the
-month's recordings are used up, new recordings are refused at your app until the 1st (UTC), as My Beast would refuse
-them, and recordings already open go on.
+receiving is on. It sends the chunk received first first, each under a token it signs as it sends, and moves it from
+`inbox/` to `kept/`. With no answer from My Beast everything waits for the next run - also when something else answers
+in its place (a redirect, a page, an address with no such door): only My Beast's own answer takes a chunk or keeps one
+back. When My Beast says the month's recordings are used up, new recordings are refused at your app until the 1st
+(UTC), as My Beast would refuse them, and recordings already open go on.
 
 **The price:** every chunk passes through your app (one request per recorded tab every five seconds, each one write
 to the disk), and when your app is down nothing is recorded.
