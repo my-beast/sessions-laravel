@@ -372,4 +372,4 @@ services/ is two folders up.
 
 Add the version to `CHANGELOG.md`, then tag it: `git tag v0.2.0 && git push --tags`. Packagist reads the tag through
 its GitHub hook; there is no version in `composer.json`. The Tests workflow runs on the tag as on every push: PHP 8.2
-to 8.4 against Laravel 12 and 13 (Laravel 11 has unfixed advisories, so Composer will not install it).
+to 8.5 against Laravel 12 and 13 (Laravel 11 has unfixed advisories, so Composer will not install it).
