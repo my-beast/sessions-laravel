@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.0 - unreleased
+
+Nothing changes until one of the new lines is written.
+
+- `MYBEAST_SESSIONS_RECEIVE=true` adds a route that takes the pages' recordings at this app's own address
+  (`mybeast/sessions/v1/parts/{recording}`) and answers the recorder as My Beast does. `clientConfig()` then gives
+  the page this app's address. A visitor's address no longer reaches My Beast.
+- `MYBEAST_SESSIONS_RECORD_DISK` names the disk every chunk is kept on, as it came, before anything is sent.
+- `MYBEAST_SESSIONS_SENDS` says what leaves the server: `full`, `no_person` (masked recordings signed as nobody's but
+  their own) or `nothing` (no call to My Beast at all). Under anything but `full` the journey's steps aren't sent,
+  and without receiving the pages get no config.
+- `mybeast:sessions-forward`, every minute while receiving is on, passes the chunks on in the order they came and
+  keeps back what My Beast will never take.
+- `eraseSubject()` and `eraseAccount()` remove the recordings from the record disk too.
+- README: "Receive at your own address".
+
 ## 0.1.2 - 2026-11-17
 
 - The README says where each `.env` value comes from (Secrets → the environment → Download .env; a key made by hand

@@ -34,6 +34,50 @@ return [
     'token_ttl' => (int) env('MYBEAST_SESSIONS_TOKEN_TTL', 1800),
 
     /*
+     * What leaves this server (README, "Receive at your own address"):
+     *   full       everything - the same as leaving this unset;
+     *   no_person  recordings without who they are of: masked ones only, each signed as nobody's but its own
+     *              (`anon:<recording>`), and no journey steps;
+     *   nothing    no call to the service at all: recordings are kept on the record disk, and nowhere else.
+     * Anything but `full` holds only with receiving on (below): a page that uploads straight to the service sends
+     * everything, so without receiving the pages get no config and record nothing.
+     */
+    'sends' => env('MYBEAST_SESSIONS_SENDS'),
+
+    // The record at home: a disk (config/filesystems.php - a bucket in your own cloud, or a folder) every chunk is
+    // written to as it came, before anything is sent, below this prefix. How long it is kept there is the disk's own
+    // rule (a bucket's lifecycle).
+    'record_disk' => env('MYBEAST_SESSIONS_RECORD_DISK'),
+    'record_prefix' => env('MYBEAST_SESSIONS_RECORD_PREFIX', 'mybeast-sessions'),
+
+    /*
+     * Receiving: the pages upload their recordings' chunks to this app, which keeps them on the record disk and
+     * passes them on (mybeast:sessions-forward, every minute) - so a visitor's address never reaches the service,
+     * and what leaves is this server's to decide. Off until MYBEAST_SESSIONS_RECEIVE=true, and then on only with
+     * MYBEAST_SESSIONS_SENDS said in so many words, the record disk named and the pages' origins listed; a line left
+     * out keeps it off (the log says which), and the pages then record nothing at all.
+     */
+    'receive' => [
+        'enabled' => (bool) env('MYBEAST_SESSIONS_RECEIVE', false),
+
+        // POST {path}/v1/parts/{recording}. Sessions::clientConfig() hands the page this address as its `url`.
+        'path' => env('MYBEAST_SESSIONS_RECEIVE_PATH', 'mybeast/sessions'),
+
+        // The sites whose pages may upload here, comma-separated: https://app.example.com,https://www.example.com
+        'origins' => array_values(array_filter(array_map('trim', explode(',', (string) env('MYBEAST_SESSIONS_RECEIVE_ORIGINS', ''))))),
+
+        // An unmasked chunk is refused here. The service's own rule is per environment and not known to this app;
+        // false only where the project allows unmasked recordings.
+        'mask_required' => (bool) env('MYBEAST_SESSIONS_RECEIVE_MASK_REQUIRED', true),
+
+        // Uploads a minute: of one recording (a tab sends about 12), and in all.
+        'per_minute' => ['recording' => 60, 'key' => 6000],
+
+        // Chunks one run of mybeast:sessions-forward passes on at the most.
+        'forward_per_run' => (int) env('MYBEAST_SESSIONS_FORWARD_PER_RUN', 600),
+    ],
+
+    /*
      * The journey: one step per page shown or write taken by a signed-in person, kept by this server after the answer
      * went out (Journey\RecordJourneyStep) and sent from a file spool. Route names, statuses, timings and the NAMES
      * of refused fields only - never a value, a message or a URL - so it needs no recording and no masking. Who the

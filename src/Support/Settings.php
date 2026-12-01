@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace MyBeast\Sessions\Laravel\Support;
 
+use MyBeast\Sessions\Laravel\Receive\Sends;
+
 /**
  * Reads config('mybeast-sessions') the same way everywhere: what is on, the service's URL, the server secret and the
  * environment. Anything missing or malformed reads as off - never an exception at boot or in a request.
@@ -20,11 +22,26 @@ final readonly class Settings
     /** @param  array<string, mixed>  $config  config('mybeast-sessions') */
     public function __construct(private array $config) {}
 
+    /** Not switched off (MYBEAST_SESSIONS_ENABLED). */
+    public function switchedOn(): bool
+    {
+        return ($this->config['enabled'] ?? true) === true;
+    }
+
     /** Not switched off, and the service's URL is a URL. */
     public function on(): bool
     {
-        return ($this->config['enabled'] ?? true) === true
+        return $this->switchedOn()
             && filter_var((string) ($this->config['url'] ?? ''), FILTER_VALIDATE_URL) !== false;
+    }
+
+    /**
+     * What goes on to the service (MYBEAST_SESSIONS_SENDS): Sends::FULL, NO_PERSON or NOTHING. Null for a word that is
+     * none of them: nothing is sent then - a typo must not send.
+     */
+    public function sends(): ?string
+    {
+        return Sends::read($this->config['sends'] ?? null);
     }
 
     public function url(): string
@@ -32,12 +49,18 @@ final readonly class Settings
         return rtrim((string) ($this->config['url'] ?? ''), '/');
     }
 
-    /** The server secret while on and well-formed, else null: nothing can be asked of the service without it. */
+    /**
+     * The server secret while on and well-formed, else null: nothing can be asked of the service without it. Null too
+     * while nothing may leave (MYBEAST_SESSIONS_SENDS=nothing, or a word that is none of the three): every call this
+     * server makes goes through here, so none is made.
+     */
     public function secret(): ?string
     {
         $secret = (string) ($this->config['secret'] ?? '');
 
-        return $this->on() && preg_match(self::SERVER_SECRET, $secret) === 1 ? $secret : null;
+        return $this->on() && in_array($this->sends(), [Sends::FULL, Sends::NO_PERSON], true) && preg_match(self::SERVER_SECRET, $secret) === 1
+            ? $secret
+            : null;
     }
 
     public function environment(): string
@@ -51,7 +74,9 @@ final readonly class Settings
      */
     public function journey(): bool
     {
+        // A step names the person, so it is sent only where everything is (not under no_person).
         return $this->journeyValue('enabled', false) === true
+            && $this->sends() === Sends::FULL
             && $this->secret() !== null
             && preg_match(self::ENVIRONMENT, $this->environment()) === 1;
     }

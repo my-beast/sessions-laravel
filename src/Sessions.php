@@ -19,6 +19,10 @@ use MyBeast\Sessions\Laravel\Journey\Journey;
 use MyBeast\Sessions\Laravel\Journey\JourneyHooks;
 use MyBeast\Sessions\Laravel\Journey\JourneyRequest;
 use MyBeast\Sessions\Laravel\Journey\StepSink;
+use MyBeast\Sessions\Laravel\Receive\Inbox;
+use MyBeast\Sessions\Laravel\Receive\Receiving;
+use MyBeast\Sessions\Laravel\Receive\RecordDisk;
+use MyBeast\Sessions\Laravel\Receive\Sends;
 use MyBeast\Sessions\Laravel\Support\LogOnce;
 use MyBeast\Sessions\Laravel\Support\Settings;
 use MyBeast\Sessions\Laravel\Testing\JourneyFake;
@@ -43,6 +47,10 @@ use Throwable;
  * Off while the config is incomplete or malformed (or MYBEAST_SESSIONS_ENABLED=false): clientConfig() returns null,
  * the journey keeps nothing, the service is never asked - a host without the service, or with a typo in .env, keeps
  * working.
+ *
+ * The pages may upload their recordings to this app instead of the service (MYBEAST_SESSIONS_RECEIVE), which keeps
+ * each chunk on a disk of its own first and passes on what MYBEAST_SESSIONS_SENDS lets leave: README, "Receive at
+ * your own address".
  */
 final class Sessions
 {
@@ -113,7 +121,7 @@ final class Sessions
         );
 
         return [
-            'url' => $this->settings->url(),
+            'url' => (string) $this->pageUrl(),
             'key' => (string) $this->config['public_key'],
             'env' => $this->environment(),
             'token' => $signer->sign($claims),
@@ -131,7 +139,10 @@ final class Sessions
      */
     public function eraseSubject(string|int $subject): ?int
     {
-        return $this->erase('DELETE', 'subjects', $subject, 'recordings');
+        // The record at home first: a failure at the service is tried again, and finds nothing left here.
+        $home = $this->eraseAtHome('people', $subject);
+
+        return $this->erase('DELETE', 'subjects', $subject, 'recordings') ?? $home;
     }
 
     /**
@@ -143,7 +154,15 @@ final class Sessions
      */
     public function eraseAccount(string|int $account): ?int
     {
-        return $this->erase('DELETE', 'accounts', $account, 'recordings', self::ACCOUNT_TIMEOUT);
+        $home = $this->eraseAtHome('accounts', $account);
+
+        return $this->erase('DELETE', 'accounts', $account, 'recordings', self::ACCOUNT_TIMEOUT) ?? $home;
+    }
+
+    /** Receiving the pages' recordings at this app's own address (MYBEAST_SESSIONS_RECEIVE): its settings, and why it is off. */
+    public function receiving(): Receiving
+    {
+        return new Receiving($this->config);
     }
 
     /** The journey is kept here: MYBEAST_SESSIONS_JOURNEY=true with the URL and the server secret (or a fake). */
@@ -453,6 +472,43 @@ final class Sessions
             && array_filter($recording['chunks'], fn (mixed $chunk): bool => ! is_string($chunk)) === [];
     }
 
+    /**
+     * A person's (or an account's) recordings out of the record at home, where this app receives them: what waits
+     * and what is kept. Their open tabs are told to stop. Null where nothing is received here.
+     *
+     * @param  'people'|'accounts'  $kind
+     */
+    private function eraseAtHome(string $kind, string|int $id): ?int
+    {
+        $receiving = $this->receiving();
+
+        if (! $receiving->on() || ! self::takes($id)) {
+            return null;
+        }
+
+        $disk = new RecordDisk((string) $receiving->disk(), $receiving->prefix());
+        $removed = $disk->erase($kind, (string) $id);
+        (new Inbox($disk, $receiving))->erased($removed);
+
+        return count($removed);
+    }
+
+    /**
+     * Where a page uploads its recording: this app's own receive route when receiving is on, else the service. Null
+     * when it may upload nowhere: off; receiving asked for and not on; or a setting other than `full` without
+     * receiving - a page that uploads straight to the service sends everything, whatever this server is told to hold.
+     */
+    private function pageUrl(): ?string
+    {
+        $receiving = $this->receiving();
+
+        if ($receiving->wanted()) {
+            return $receiving->on() ? rtrim((string) $this->container()->make('url')->to($receiving->path()), '/') : null;
+        }
+
+        return $this->settings->on() && $this->settings->sends() === Sends::FULL ? $this->settings->url() : null;
+    }
+
     /** The service, asked with the server secret: null while off or without one. */
     private function client(): ?ServiceClient
     {
@@ -480,7 +536,7 @@ final class Sessions
         $this->resolved = true;
         $publicKey = (string) ($this->config['public_key'] ?? '');
         $signingKey = (string) ($this->config['signing_key'] ?? '');
-        if (! $this->settings->on() || preg_match(self::PUBLIC_KEY, $publicKey) !== 1 || $signingKey === '') {
+        if (! $this->settings->switchedOn() || $this->pageUrl() === null || preg_match(self::PUBLIC_KEY, $publicKey) !== 1 || $signingKey === '') {
             return null;
         }
 

@@ -100,6 +100,57 @@ Route::get('/sessions/token', function (Request $request) {
 })->name('sessions.token');
 ```
 
+## Receive at your own address
+
+By default a page uploads its recording straight to My Beast. With receiving on, it uploads to your app, your app
+keeps each chunk on a disk of yours first, and your server passes on what you allow. All of it is off until you
+write the lines.
+
+```dotenv
+MYBEAST_SESSIONS_RECEIVE=true
+MYBEAST_SESSIONS_RECEIVE_ORIGINS=https://app.example.com,https://www.example.com
+MYBEAST_SESSIONS_RECORD_DISK=recordings   # a disk from config/filesystems.php: a bucket in your own cloud, or a folder
+MYBEAST_SESSIONS_SENDS=full               # or no_person, or nothing
+```
+
+**What leaves** (`MYBEAST_SESSIONS_SENDS`):
+
+| | Your server sends |
+|---|---|
+| `full` | Every chunk, under a token for the person the page's own token named. |
+| `no_person` | Masked recordings only, each signed as nobody's but its own (`anon:<recording>`, no account), and the browser's name cut to "Mac OS X; Chrome/126". No journey steps. Nothing joins two recordings. |
+| `nothing` | No call to My Beast at all. Recordings are kept on the record disk and nowhere else. |
+
+Anything but `full` holds only with receiving on. A page that uploads straight to My Beast sends everything, so
+without receiving `clientConfig()` answers null under `no_person` and `nothing`, and nothing is recorded.
+
+**The route** is `POST mybeast/sessions/v1/parts/{recording}`, and takes exactly what `@mybeast/sessions` sends My
+Beast. `Sessions::clientConfig()` hands the page this app's address as its `url`, so a page that takes its config
+from it needs no change.
+- It checks the page's origin, the public key, the size and the gzip header, and reads the token with your signing
+  key. It answers by the contract's table (`schemas/README.md`, "Uploading a chunk"), because the recorder acts on
+  each answer: 401 for a token that ran out, 404 and 409 for a recording that is someone else's, 413, 422.
+- An unmasked chunk is refused here (`MYBEAST_SESSIONS_RECEIVE_MASK_REQUIRED=false` only where your project allows
+  unmasked recordings; under `no_person` it is always refused).
+- The person's yes against the chunk's own times, and a leak in a masked chunk, are still My Beast's to judge when
+  the chunk is passed on. Such a chunk stays on your disk and is kept back.
+- The visitor's address never reaches My Beast.
+
+**The record** (`MYBEAST_SESSIONS_RECORD_DISK`) holds every chunk as it came, below `mybeast-sessions/`:
+`inbox/` for what waits, `kept/{environment}/{yyyy}/{mm}/{dd}/{recording}/` for what was passed on or kept back
+(a `.kept-back` file beside a chunk says why), and `owner.json` beside a recording's chunks with the token's
+claims. How long it is kept is your disk's own rule: set a lifecycle rule on the bucket. `eraseSubject()` and
+`eraseAccount()` remove a person's or an account's recordings from it too, and tell their open tabs to stop.
+
+**Passing on** is `php artisan mybeast:sessions-forward`, which the SDK puts on the scheduler every minute while
+receiving is on. It sends the chunk received first first, each under a token it signs as it sends, and moves it
+from `inbox/` to `kept/`. With no answer from My Beast everything waits for the next run. When My Beast says the
+month's recordings are used up, new recordings are refused at your app until the 1st (UTC), as My Beast would refuse
+them, and recordings already open go on.
+
+**The price:** every chunk passes through your app (one request per recorded tab every five seconds, each one write
+to the disk), and when your app is down nothing is recorded.
+
 ## Erasing a person's or an account's recordings
 
 When a person's account is closed (or they ask), erase their recordings; when a whole account (a workspace, team or
