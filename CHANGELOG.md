@@ -22,6 +22,10 @@ This changes by itself with the update:
   (a page of something in front of it: a gate, a captive portal, a host's "moved" page) takes nothing: journey
   steps wait in their spool, and the log says what answered. Until now such an answer with a 200 emptied the spool.
   `objectionLifted()` is confirmed by the service's 204 alone.
+- **With the line to My Beast cut, a page view no longer waits for it.** After a send of journey steps that was not
+  taken, no request or job tries again for a minute; the scheduler's `mybeast:sessions-flush` still tries every
+  minute. Until now every page view of a signed-in person held a PHP worker for three seconds while the service
+  was away.
 
 ## 0.1.2 - 2026-11-17
 

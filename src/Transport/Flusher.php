@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyBeast\Sessions\Laravel\Transport;
 
 use Illuminate\Http\Client\Response;
+use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\Log;
 use MyBeast\Sessions\Laravel\Journey\Spool;
 use MyBeast\Sessions\Laravel\Journey\SpoolSink;
@@ -17,11 +18,22 @@ use MyBeast\Sessions\Laravel\Journey\SpoolSink;
  * the spool when the oldest step has waited `journey.flush_after` seconds or a full batch waits - one request then
  * carries many people's steps, and the others pass by. A request's or a job's try is short (it must never hold a
  * worker for long); the minutely run takes its time.
+ *
+ * The quiet minute: after a send the service did not take (no answer, a 5xx, something else in its place), no
+ * request or job tries again for a minute. A step comes with nearly every request, so with the line to the service
+ * cut every page view would otherwise hold a worker for its three seconds. The minutely run tries whatever the note
+ * says, and the first send that goes through ends it. Kept as a note in the spool (`away-until`), so every process
+ * of the server reads the same.
  */
 final readonly class Flusher
 {
     /** The most steps the service takes in one batch. */
     public const BATCH = 500;
+
+    /** Seconds no request tries again after a send the service did not take. */
+    public const QUIET_SECONDS = 60;
+
+    private const AWAY = 'away-until';
 
     public function __construct(
         private Spool $spool,
@@ -45,9 +57,21 @@ final readonly class Flusher
             return;
         }
 
+        if ($this->away()) {
+            return;
+        }
+
         if ($this->spool->due($this->flushAfter, self::BATCH)) {
             $this->flush(timeout: 3, maxBatches: 2);
         }
+    }
+
+    /** Whether a send was not taken within the last minute: a request leaves the spool to the minutely run then. */
+    public function away(): bool
+    {
+        $until = $this->spool->note(self::AWAY);
+
+        return $until !== null && ctype_digit($until) && (int) $until > Date::now()->getTimestamp();
     }
 
     /** @return int how many steps left the spool (taken, or refused for good) */
@@ -57,7 +81,17 @@ final readonly class Flusher
             return 0;
         }
 
-        $gone = $this->spool->drain(fn (array $steps): Delivery => $this->send($steps, $timeout), self::BATCH, $maxBatches);
+        $gone = $this->spool->drain(function (array $steps) use ($timeout): Delivery {
+            $delivery = $this->send($steps, $timeout);
+
+            if ($delivery === Delivery::Later) {
+                $this->spool->setNote(self::AWAY, (string) (Date::now()->getTimestamp() + self::QUIET_SECONDS));
+            } elseif ($this->spool->note(self::AWAY) !== null) {
+                $this->spool->setNote(self::AWAY, null);
+            }
+
+            return $delivery;
+        }, self::BATCH, $maxBatches);
 
         if ($this->spool->count() === 0) {
             $this->sink->sent();

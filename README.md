@@ -278,7 +278,9 @@ Past the project's monthly limit (its package's) the service refuses the rest of
 they are dropped, and the log says so once a month, and once when the service takes steps again.
 
 A step the service refuses is dropped and logged (it will never be taken); a batch too big is halved; no answer or a
-5xx keeps the steps for later (at most 20,000 wait; past that new ones are dropped, logged once).
+5xx keeps the steps for later (at most 20,000 wait; past that new ones are dropped, logged once). After such a send
+no request tries again for a minute, so a page view never waits for a service that is away: the scheduler's run
+tries every minute, and the first send that goes through ends it.
 
 ### Key flows
 

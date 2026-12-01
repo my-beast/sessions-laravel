@@ -6,6 +6,7 @@ namespace MyBeast\Sessions\Laravel\Tests;
 
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Queue\Job;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request as ClientRequest;
 use Illuminate\Queue\Events\JobProcessed;
 use Illuminate\Support\Facades\Http;
@@ -156,6 +157,48 @@ final class FlushTest extends JourneyTestCase
         $this->actingAs($this->user)->get('/dashboard', $this->inertia())->assertOk();
 
         $this->assertSame([2], $this->batchSizes());
+        $this->assertSame([], $this->spooled());
+    }
+
+    public function test_with_the_line_cut_a_request_tries_once_a_minute(): void
+    {
+        $cut = true;
+        $tries = 0;
+        Http::fake(['sessions.example.test/*' => function () use (&$cut, &$tries) {
+            $tries++;
+
+            return $cut ? throw new ConnectionException('cut') : Http::response(self::TAKEN, 202);
+        }]);
+        config(['mybeast-sessions.journey.flush_after' => 0]);
+        $view = fn () => $this->actingAs($this->user)->get('/dashboard', $this->inertia())->assertOk();
+
+        // The first page view's own end tries, and learns the line is cut.
+        $view();
+        $this->assertSame(1, $tries);
+
+        // Within the minute no page view tries again: a worker is not held three seconds for each.
+        $view();
+        $view();
+        event(new JobProcessed('sync', $this->createStub(Job::class)));
+        $this->assertSame(1, $tries);
+        $this->assertCount(3, $this->spooled());
+
+        // The minutely run tries whatever the minute says.
+        $this->assertSame(0, Sessions::flush());
+        $this->assertSame(2, $tries);
+
+        // A minute on a page view tries once more, and the next ones wait again.
+        $this->travel(61)->seconds();
+        $view();
+        $view();
+        $this->assertSame(3, $tries);
+
+        // The line is back: the minutely run sends everything, and a page view sends at once again.
+        $cut = false;
+        $this->assertSame(5, Sessions::flush());
+        $this->assertSame([], $this->spooled());
+        $view();
+        $this->assertSame(5, $tries);
         $this->assertSame([], $this->spooled());
     }
 
