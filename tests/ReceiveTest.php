@@ -396,6 +396,11 @@ final class ReceiveTest extends TestCase
         $this->with(['signing_key' => null]);
         $this->assertStringContainsString('MYBEAST_SESSIONS_SIGNING_KEY', (string) Sessions::receiving()->why());
 
+        // It would name a folder on the record disk: never a path.
+        $this->with(['environment' => '../production']);
+        $this->assertStringContainsString('MYBEAST_SESSIONS_ENVIRONMENT', (string) Sessions::receiving()->why());
+        $this->page($this->id(), $this->events(), token: 'x')->assertNotFound();
+
         $this->with(['secret' => null]);
         $this->assertStringContainsString('MYBEAST_SESSIONS_SECRET', (string) Sessions::receiving()->why());
     }

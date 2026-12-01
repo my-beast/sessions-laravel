@@ -58,6 +58,11 @@ final readonly class Receiving
             return 'MYBEAST_SESSIONS_RECEIVE_ORIGINS names no origin: list the sites whose pages upload here (https://app.example.com).';
         }
 
+        // It names a folder on the record disk and a claim of every token: only a name the service takes.
+        if (preg_match('/^[a-z0-9_-]{1,32}$/', $this->environment()) !== 1) {
+            return 'MYBEAST_SESSIONS_ENVIRONMENT is not a name of lowercase letters, digits, _ and - (32 at the most).';
+        }
+
         if ($this->disk() === null) {
             return 'MYBEAST_SESSIONS_RECORD_DISK is not set: a chunk is kept on a disk of this app before anything is sent.';
         }
