@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\Storage;
  *
  *   {prefix}/inbox/{environment}/{recording}/{doc}-{seq}-{sent}-{received}.gz   waits to be passed on
  *   {prefix}/inbox/{environment}/{recording}/owner.json                          whose it is: the token's claims
+ *   {prefix}/inbox/{environment}/{recording}/began-{unix ms}                     when it began, read off a listing
  *   {prefix}/kept/{environment}/{yyyy}/{mm}/{dd}/{recording}/…                   passed on, or kept back for good
  *   {prefix}/people/{hash of the person}/{recording}.json                        finds a person's recordings to erase
  *   {prefix}/accounts/{hash of the account}/{recording}.json                     and an account's
@@ -30,6 +31,11 @@ final readonly class RecordDisk
     public function begin(string $environment, string $recording, array $owner): void
     {
         $this->files()->put($this->inbox($environment, $recording).'/owner.json', (string) json_encode($owner));
+
+        if (is_int($owner['began'] ?? null)) {
+            // Empty, and named for the moment: sweep() tells a recording long over from a listing alone.
+            $this->files()->put($this->inbox($environment, $recording).'/began-'.$owner['began'], '');
+        }
 
         // Each marker names the other, so erasing by the person takes the account's marker too, and the other way round.
         $person = $this->marker('people', (string) $owner['sub'], $recording);
@@ -76,6 +82,39 @@ final readonly class RecordDisk
     public function count(): int
     {
         return count($this->waiting(PHP_INT_MAX));
+    }
+
+    /**
+     * Clears the inbox of recordings long over: a folder with no chunk left in it, begun before $before (unix ms) -
+     * longer ago than a recording lasts, so no chunk of it is still to come. Without this each recording would leave
+     * its owner.json behind, and the listing every run reads would only grow. What was kept is not touched.
+     *
+     * @return int how many folders went
+     */
+    public function sweep(int $before): int
+    {
+        $files = $this->files()->allFiles($this->prefix.'/inbox');
+        $waiting = [];
+        $began = [];
+
+        foreach ($files as $file) {
+            if (str_ends_with($file, '.gz')) {
+                $waiting[dirname($file)] = true;
+            } elseif (preg_match('#/began-(\d+)$#', $file, $m) === 1) {
+                $began[dirname($file)] = (int) $m[1];
+            }
+        }
+
+        $swept = 0;
+
+        foreach ($began as $folder => $at) {
+            if ($at < $before && ! isset($waiting[$folder])) {
+                $this->files()->deleteDirectory($folder);
+                $swept++;
+            }
+        }
+
+        return $swept;
     }
 
     public function read(Chunk $chunk): ?string

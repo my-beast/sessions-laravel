@@ -28,6 +28,9 @@ final readonly class Forwarder
     /** Seconds a token signed for one send lives: longer than a slow send, far shorter than the service allows. */
     private const TOKEN_SECONDS = 300;
 
+    /** Hours after it began that a recording's emptied inbox folder is cleared: longer than one lasts, with its tabs' leftovers. */
+    private const OVER_AFTER_HOURS = 6;
+
     public function __construct(
         private RecordDisk $disk,
         private Receiving $receiving,
@@ -134,6 +137,8 @@ final readonly class Forwarder
             $this->disk->keep($chunk, $owner, $refused ?? (string) $status);
             $done['kept_back']++;
         }
+
+        $this->disk->sweep(Date::now()->getTimestampMs() - self::OVER_AFTER_HOURS * 3_600_000);
 
         return $done;
     }

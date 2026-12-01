@@ -112,6 +112,7 @@ final class ReceiveTest extends TestCase
         $this->assertSame([
             "{$inbox}/00001-0000000000-{$t0}-{$t0}.gz",
             "{$inbox}/00001-0000000001-".($t0 + 5000).'-'.($t0 + 5000).'.gz',
+            "{$inbox}/began-{$t0}",
             "{$inbox}/owner.json",
         ], Storage::disk('record')->files($inbox));
         $this->assertSame($first, Storage::disk('record')->get("{$inbox}/00001-0000000000-{$t0}-{$t0}.gz"));
@@ -140,12 +141,18 @@ final class ReceiveTest extends TestCase
 
         // Out of the inbox, into the record's kept part, under the day it began.
         $this->assertSame([], Storage::disk('record')->allFiles('mybeast-sessions/inbox/staging/'.$id.'/'.'nothing') ?: []);
-        $this->assertSame(["{$inbox}/owner.json"], Storage::disk('record')->files($inbox));
+        $this->assertSame(["{$inbox}/began-{$t0}", "{$inbox}/owner.json"], Storage::disk('record')->files($inbox), 'Whose it is stays while a chunk may still come.');
         $this->assertCount(3, Storage::disk('record')->files("mybeast-sessions/kept/staging/2026/12/01/{$id}"));
 
         // And a second run finds nothing to do.
         Artisan::call('mybeast:sessions-forward');
         $this->assertCount(2, $sent);
+
+        // Long after a recording can still be going, its emptied folder leaves the inbox; what was kept stays.
+        $this->travel(4)->hours();
+        Artisan::call('mybeast:sessions-forward');
+        $this->assertSame([], Storage::disk('record')->allFiles('mybeast-sessions/inbox'));
+        $this->assertCount(3, Storage::disk('record')->files("mybeast-sessions/kept/staging/2026/12/01/{$id}"));
     }
 
     public function test_it_answers_the_recorder_by_the_contract(): void
@@ -294,7 +301,7 @@ final class ReceiveTest extends TestCase
 
         Artisan::call('mybeast:sessions-forward');
         $this->assertStringContainsString('Passed on 0 chunk(s); 0 kept back for good; 3 wait.', Artisan::output());
-        $this->assertCount(4, Storage::disk('record')->files("mybeast-sessions/inbox/staging/{$id}"));
+        $this->assertCount(3, array_filter(Storage::disk('record')->files("mybeast-sessions/inbox/staging/{$id}"), fn (string $file): bool => str_ends_with($file, '.gz')));
 
         $cut = false;
         Artisan::call('mybeast:sessions-forward');
